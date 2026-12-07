@@ -17,7 +17,7 @@
 package kafka.server
 
 import com.yammer.metrics.core.Meter
-import kafka.cluster.Partition
+import kafka.cluster.{DelayedOperations, Partition}
 import org.apache.kafka.server.quota.QuotaFactory.QuotaManagers
 import kafka.server.ReplicaManager.{createLogReadResult, isListOffsetsTimestampUnsupported}
 import kafka.server.share.DelayedShareFetch
@@ -57,7 +57,7 @@ import org.apache.kafka.server.config.ReplicationConfigs
 import org.apache.kafka.server.log.remote.storage.RemoteLogManager
 import org.apache.kafka.server.metrics.KafkaMetricsGroup
 import org.apache.kafka.server.network.BrokerEndPoint
-import org.apache.kafka.server.partition.{AlterPartitionManager, PartitionListener}
+import org.apache.kafka.server.partition.{AlterPartitionListener, AlterPartitionManager, PartitionListener}
 import org.apache.kafka.server.purgatory.DelayedProduce.PartitionStatusValidator.Result
 import org.apache.kafka.server.purgatory.{DelayedDeleteRecords, DelayedFetch, DelayedOperationPurgatory, DelayedProduce, DelayedRemoteFetch, DelayedRemoteListOffsets, DeleteRecordsPartitionStatus, ListOffsetsPartitionStatus, ReplicaManagerAdapter, TopicPartitionOperationKey}
 import org.apache.kafka.server.quota.{ReplicaQuota, ReplicationQuotaManager}
@@ -419,9 +419,39 @@ class ReplicaManager(val config: KafkaConfig,
     }
   }
 
+  private[server] def newPartition(topicPartition: TopicPartition, topicId: Option[Uuid]): Partition = {
+    val isrChangeListener = new AlterPartitionListener {
+      override def markIsrExpand(): Unit = isrExpandRate.mark()
+
+      override def markIsrShrink(): Unit = isrShrinkRate.mark()
+
+      override def markFailed(): Unit = failedIsrUpdatesRate.mark()
+    }
+
+    val delayedOperations = new DelayedOperations(
+      topicId,
+      topicPartition,
+      delayedProducePurgatory,
+      delayedFetchPurgatory,
+      delayedDeleteRecordsPurgatory,
+      delayedShareFetchPurgatory)
+
+    new Partition(topicPartition,
+      _topicId = topicId,
+      replicaLagTimeMaxMs = config.replicaLagTimeMaxMs,
+      localBrokerId = config.brokerId,
+      localBrokerEpochSupplier = brokerEpochSupplier,
+      time = time,
+      alterPartitionListener = isrChangeListener,
+      delayedOperations = delayedOperations,
+      metadataCache = metadataCache,
+      logManager = logManager,
+      alterIsrManager = alterPartitionManager)
+  }
+
   // Visible for testing
   def createPartition(topicPartition: TopicPartition): Partition = {
-    val partition = Partition(topicPartition, time, this)
+    val partition = newPartition(topicPartition, None)
     addOnlinePartition(topicPartition, partition)
     partition
   }
@@ -2297,7 +2327,7 @@ class ReplicaManager(val config: KafkaConfig,
           stateChangeLogger.info(s"Creating new partition $tp with topic id " + s"$topicId." +
             s"A topic with the same name but different id exists but it resides in an offline log " +
             s"directory.")
-          val partition = Partition(new TopicIdPartition(topicId, tp), time, this)
+          val partition = newPartition(tp, Some(topicId))
           allPartitions.put(tp, new HostedPartition.Online(partition))
           Some(partition, true)
         }
@@ -2321,7 +2351,7 @@ class ReplicaManager(val config: KafkaConfig,
             s"$topicId.")
         }
         // it's a partition that we don't know about yet, so create it and mark it online
-        val partition = Partition(new TopicIdPartition(topicId, tp), time, this)
+        val partition = newPartition(tp, Some(topicId))
         allPartitions.put(tp, new HostedPartition.Online(partition))
         Some(partition, true)
     }

@@ -20,10 +20,8 @@ import java.lang.{Long => JLong}
 import java.util.concurrent.locks.ReentrantReadWriteLock
 import java.util.Optional
 import java.util.concurrent.{CompletableFuture, ConcurrentHashMap, CopyOnWriteArrayList}
-import kafka.server._
-import kafka.server.share.DelayedShareFetch
 import kafka.utils._
-import org.apache.kafka.common.{DirectoryId, IsolationLevel, TopicIdPartition, TopicPartition, Uuid}
+import org.apache.kafka.common.{DirectoryId, IsolationLevel, TopicPartition, Uuid}
 import org.apache.kafka.common.errors._
 import org.apache.kafka.common.message.AlterPartitionRequestData.BrokerState
 import org.apache.kafka.common.message.{DescribeProducersResponseData, FetchResponseData}
@@ -44,7 +42,7 @@ import org.apache.kafka.storage.internals.log.{AppendOrigin, AsyncOffsetReader, 
 import org.apache.kafka.common.metrics.internals.MetricsUtils
 import org.apache.kafka.server.metrics.KafkaMetricsGroup
 import org.apache.kafka.server.partition.{AlterPartitionListener, AlterPartitionManager, AssignmentState, CommittedPartitionState, OngoingReassignmentState, PartitionListener, PartitionState, PendingExpandIsr, PendingPartitionChange, PendingShrinkIsr, SimpleAssignmentState}
-import org.apache.kafka.server.purgatory.{DelayedDeleteRecords, DelayedFetch, DelayedOperationPurgatory, DelayedProduce, TopicPartitionOperationKey}
+import org.apache.kafka.server.purgatory.{DelayedDeleteRecords, DelayedFetch, DelayedOperation, DelayedOperationPurgatory, DelayedProduce, TopicPartitionOperationKey}
 import org.apache.kafka.server.replica.Replica
 import org.apache.kafka.server.share.fetch.DelayedShareFetchPartitionKey
 import org.apache.kafka.server.storage.log.{FetchIsolation, FetchParams, UnexpectedAppendOffsetException}
@@ -64,7 +62,7 @@ class DelayedOperations(topicId: Option[Uuid],
                         produce: DelayedOperationPurgatory[DelayedProduce],
                         fetch: DelayedOperationPurgatory[DelayedFetch],
                         deleteRecords: DelayedOperationPurgatory[DelayedDeleteRecords],
-                        shareFetch: DelayedOperationPurgatory[DelayedShareFetch]) extends Logging {
+                        shareFetch: DelayedOperationPurgatory[_ <: DelayedOperation]) extends Logging {
 
   def checkAndCompleteAll(): Unit = {
     val requestKey = new TopicPartitionOperationKey(topicPartition)
@@ -83,53 +81,6 @@ object Partition {
   private val metricsPackage = "kafka.cluster"
   private val metricsClassName = "Partition"
   private val metricsGroup = new KafkaMetricsGroup(metricsPackage, metricsClassName)
-
-  def apply(topicIdPartition: TopicIdPartition,
-            time: Time,
-            replicaManager: ReplicaManager): Partition = {
-    Partition(
-      topicPartition = topicIdPartition.topicPartition,
-      topicId = Some(topicIdPartition.topicId),
-      time = time,
-      replicaManager = replicaManager)
-  }
-  def apply(topicPartition: TopicPartition,
-            time: Time,
-            replicaManager: ReplicaManager,
-            topicId: Option[Uuid] = None): Partition = {
-
-    val isrChangeListener = new AlterPartitionListener {
-      override def markIsrExpand(): Unit = {
-        replicaManager.isrExpandRate.mark()
-      }
-
-      override def markIsrShrink(): Unit = {
-        replicaManager.isrShrinkRate.mark()
-      }
-
-      override def markFailed(): Unit = replicaManager.failedIsrUpdatesRate.mark()
-    }
-
-    val delayedOperations = new DelayedOperations(
-      topicId,
-      topicPartition,
-      replicaManager.delayedProducePurgatory,
-      replicaManager.delayedFetchPurgatory,
-      replicaManager.delayedDeleteRecordsPurgatory,
-      replicaManager.delayedShareFetchPurgatory)
-
-    new Partition(topicPartition,
-      _topicId = topicId,
-      replicaLagTimeMaxMs = replicaManager.config.replicaLagTimeMaxMs,
-      localBrokerId = replicaManager.config.brokerId,
-      localBrokerEpochSupplier = replicaManager.brokerEpochSupplier,
-      time = time,
-      alterPartitionListener = isrChangeListener,
-      delayedOperations = delayedOperations,
-      metadataCache = replicaManager.metadataCache,
-      logManager = replicaManager.logManager,
-      alterIsrManager = replicaManager.alterPartitionManager)
-  }
 
   def removeMetrics(topicPartition: TopicPartition): Unit = {
     val tags = MetricsUtils.getTags("topic", topicPartition.topic, "partition", topicPartition.partition.toString)

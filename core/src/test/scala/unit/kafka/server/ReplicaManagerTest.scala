@@ -5658,7 +5658,7 @@ class ReplicaManagerTest {
       addPartitionsToTxnManager = Some(addPartitionsToTxnManager))
 
     try {
-      val spiedPartition = spy(Partition(tpId, time, replicaManager))
+      val spiedPartition = spy(replicaManager.newPartition(tpId.topicPartition, Some(tpId.topicId)))
 
       // Prevent promotion of future replica
       val blockPromotion = new AtomicBoolean(true)
