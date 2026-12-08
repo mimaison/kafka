@@ -23,7 +23,7 @@ import org.apache.kafka.common.utils.Utils
 import org.apache.kafka.metadata.{LeaderRecoveryState, MetadataCache, MockConfigRepository, PartitionRegistration}
 import org.apache.kafka.server.common.MetadataVersion
 import org.apache.kafka.server.config.ReplicationConfigs
-import org.apache.kafka.server.partition.AlterPartitionListener
+import org.apache.kafka.server.partition.{AlterPartitionListener, DelayedOperations}
 import org.apache.kafka.server.util.ServerTestUtils
 import org.apache.kafka.server.util.MockTime
 import org.apache.kafka.server.util.MockAlterPartitionManager

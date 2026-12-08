@@ -17,7 +17,6 @@
 
 package org.apache.kafka.jmh.partition;
 
-import kafka.cluster.DelayedOperations;
 import kafka.cluster.Partition;
 
 import org.apache.kafka.common.DirectoryId;
@@ -35,6 +34,7 @@ import org.apache.kafka.metadata.PartitionRegistration;
 import org.apache.kafka.server.config.ServerLogConfigs;
 import org.apache.kafka.server.partition.AlterPartitionListener;
 import org.apache.kafka.server.partition.AlterPartitionManager;
+import org.apache.kafka.server.partition.DelayedOperations;
 import org.apache.kafka.server.util.KafkaScheduler;
 import org.apache.kafka.storage.internals.checkpoint.OffsetCheckpoints;
 import org.apache.kafka.storage.internals.log.CleanerConfig;

@@ -17,7 +17,6 @@
 
 package org.apache.kafka.jmh.partition;
 
-import kafka.cluster.DelayedOperations;
 import kafka.cluster.Partition;
 
 import org.apache.kafka.common.DirectoryId;
@@ -31,6 +30,7 @@ import org.apache.kafka.metadata.PartitionRegistration;
 import org.apache.kafka.server.config.ServerLogConfigs;
 import org.apache.kafka.server.partition.AlterPartitionListener;
 import org.apache.kafka.server.partition.AlterPartitionManager;
+import org.apache.kafka.server.partition.DelayedOperations;
 import org.apache.kafka.server.replica.Replica;
 import org.apache.kafka.server.util.KafkaScheduler;
 import org.apache.kafka.storage.internals.checkpoint.OffsetCheckpoints;
@@ -141,7 +141,7 @@ public class UpdateFollowerFetchStateBenchmark {
     // avoid mocked DelayedOperations to avoid mocked class affecting benchmark results
     private class DelayedOperationsMock extends DelayedOperations {
         DelayedOperationsMock() {
-            super(topicId, topicPartition, null, null, null, null);
+            super(OptionConverters.toJava(topicId), topicPartition, null, null, null, null);
         }
 
         @Override
